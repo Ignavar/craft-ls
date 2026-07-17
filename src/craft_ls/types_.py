@@ -76,6 +76,8 @@ class MissingTypeCharmcraftValidator:
     Used if charmcraft.yaml is missing the 'type' key or is set to 'bundle'.
     """
 
+    schema: dict[str, Any] = {}
+
     def iter_errors(
         self, instance: Any, _schema: Any = None
     ) -> Generator[ValidationError, None, None]:
@@ -98,6 +100,8 @@ class MissingTypeSnapcraftValidator:
     - missing the 'base' or 'build-base' key
     - using an unsupported base
     """
+
+    schema: dict[str, Any] = {}
 
     def iter_errors(
         self, instance: Any, _schema: Any = None
