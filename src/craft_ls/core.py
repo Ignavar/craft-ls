@@ -545,6 +545,26 @@ def list_symbols(
     return symbols
 
 
+def _get_sub_schema(schema: Schema, segment: str) -> Schema:
+    """Helper to traverse into a subschema for a given path segment."""
+    if "properties" in schema and segment in schema["properties"]:
+        return cast(Schema, schema["properties"][segment])
+    
+    if "patternProperties" in schema:
+        for pattern, pattern_schema in schema["patternProperties"].items():
+            if re.match(pattern, segment):
+                return cast(Schema, pattern_schema)
+                
+    if isinstance(schema.get("additionalProperties"), dict):
+        return cast(Schema, schema["additionalProperties"])
+        
+    for variant in schema.get("anyOf", []) + schema.get("oneOf", []):
+        sub = _get_sub_schema(variant, segment)
+        if sub:
+            return sub
+            
+    return cast(Schema, {})
+
 def get_completion_items_from_path(
     segments: Iterable[str], schema: Schema, instance: YamlDocument
 ) -> list[lsp.CompletionItem]:
@@ -552,25 +572,38 @@ def get_completion_items_from_path(
     sub_instance = instance
     sub_schema = schema
     for segment in segments:
-        sub_schema = sub_schema.get("properties", {}).get(segment, {})
-        sub_instance = sub_instance.get(segment, {})
+        sub_schema = _get_sub_schema(sub_schema, segment)
+        if isinstance(sub_instance, dict):
+            sub_instance = sub_instance.get(segment, {})
+        else:
+            sub_instance = cast(YamlDocument, {})
 
     already_present = (
         set(sub_instance.keys()) if isinstance(sub_instance, dict) else set()
     )
     items = []
 
-    if "cons" in sub_schema.keys():
-        items = [lsp.CompletionItem(label=str(key)) for key in [sub_schema["cons"]]]
-
-    elif "enum" in sub_schema.keys():
-        items = [
-            lsp.CompletionItem(label=str(key)) for key in sub_schema["enum"] if key
-        ]
-
-    elif "properties" in sub_schema.keys():
+    if "cons" in sub_schema:
+        items = [lsp.CompletionItem(label=str(sub_schema["cons"]))]
+    elif "enum" in sub_schema:
+        items = [lsp.CompletionItem(label=str(key)) for key in sub_schema["enum"] if key]
+    elif "properties" in sub_schema:
         items = [
             lsp.CompletionItem(label=str(key))
             for key in set(sub_schema["properties"].keys()) - already_present
         ]
+    
+    # Extract properties or enums nested in anyOf/oneOf at the target node
+    for variant in sub_schema.get("anyOf", []) + sub_schema.get("oneOf", []):
+        if "enum" in variant:
+            items.extend([
+                lsp.CompletionItem(label=str(key))
+                for key in variant["enum"] if key
+            ])
+        if "properties" in variant:
+            items.extend([
+                lsp.CompletionItem(label=str(key))
+                for key in set(variant["properties"].keys()) - already_present
+            ])
+
     return items
